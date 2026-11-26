@@ -7,6 +7,7 @@
   const CODE_KEY = "tiare-tide.code";
   const API = "/api/state";
   const online = /^https?:$/.test(location.protocol);
+  let readyDone; Y.ready = new Promise((r) => (readyDone = r));   // settles after the first pull (or straight away if there's nothing to pull)
   let code = "", pushTimer = null, inflight = false, dirty = false, pollTimer = null, pending = false;
 
   try { code = localStorage.getItem(CODE_KEY) || ""; } catch (e) {}
@@ -49,7 +50,7 @@
       setStatus("synced");
       if (changed(merged, res.json.state || {})) schedulePush(50);   // we hold newer local work the server doesn't have yet
     } catch (e) { setStatus("offline", "Couldn't reach the server."); }
-    finally { inflight = false; if (dirty) schedulePush(50); }
+    finally { inflight = false; readyDone(); if (dirty) schedulePush(50); }
   }
   async function push() {
     if (!online || !code) return;
@@ -78,7 +79,8 @@
     el.title = (Y.message || (Y.status === "synced" ? "Your itinerary and ratings are shared with anyone using this trip code." : "Click for sync options")) + t;
     el.hidden = false;
   };
-  function dialog() {
+  // then: called once the dialog closes (after the first pull when a code was entered)
+  function dialog(then) {
     let dlg = document.getElementById("sync-dlg");
     if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "sync-dlg"; document.body.appendChild(dlg); }
     const intro = !online ? "Sync only works on the hosted site (Vercel). This page is running from a file, so everything is saved in this browser only."
@@ -91,16 +93,19 @@
     dlg.onclose = () => {
       if (dlg.returnValue === "save") {
         const v = (document.getElementById("sync-code") || {}).value || "";
-        if (!v.trim()) return;
+        if (!v.trim()) { if (then) then(); return; }
         code = v.trim(); try { localStorage.setItem(CODE_KEY, code); } catch (e) {}
-        setStatus("syncing"); pull(true).then(() => { if (Y.status === "synced") push(); }); startPolling();
+        setStatus("syncing"); pull(true).then(() => { if (Y.status === "synced") push(); if (then) then(); }); startPolling();
+        return;
       } else if (dlg.returnValue === "forget") {
         code = ""; try { localStorage.removeItem(CODE_KEY); } catch (e) {} setStatus(online ? "needcode" : "local");
       }
+      if (then) then();
     };
     dlg.returnValue = ""; dlg.showModal();
     const inp = document.getElementById("sync-code"); if (inp) inp.focus();
   }
+  Y.dialog = dialog;
   document.addEventListener("click", (e) => { if (e.target.closest("#sync-pill")) dialog(); });
 
   /* ---------- lifecycle ---------- */
@@ -113,7 +118,7 @@
     try { fetch(API, { method: "PUT", keepalive: true, headers: { "x-trip-code": code, "content-type": "application/json" }, body: JSON.stringify({ state: S.state }) }); } catch (e) {}
   });
 
-  if (!online) setStatus("local", "Opened from a file: saved on this device only.");
-  else if (!code) setStatus("needcode", "Enter the trip code to share your itinerary across devices.");
+  if (!online) { setStatus("local", "Opened from a file: saved on this device only."); readyDone(); }
+  else if (!code) { setStatus("needcode", "Enter the trip code to share your itinerary across devices."); readyDone(); }
   else { setStatus("syncing"); pull(); startPolling(); }
 })();

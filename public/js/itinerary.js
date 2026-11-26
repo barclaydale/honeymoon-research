@@ -12,7 +12,7 @@
     { name: "Romantic splurge dinner", hrs: 2.5, cost: 260 },
     { name: "Rental car or scooter for the day", hrs: 0, cost: 110 }
   ];
-  const picksExist = Object.values(S.state.ratings).some((v) => v === "love" || v === "like");
+  const picksExist = Object.values(S.ratingsOf()).some((v) => v === "love" || v === "like");
   const P = { tab: "acts", island: "", rating: picksExist ? "picks" : "nopass", q: "", meal: "", hidePlaced: true, hideOff: true };
   let drag = null;
   const commit = () => { S.save(); UI.refreshNav(); document.dispatchEvent(new CustomEvent("hm:itin")); };

@@ -202,14 +202,14 @@
   const MAIN_ID = "main";
   const blankDay = () => ({ island: null, lodging: null, items: [], pref: "fast", meals: {}, t: 0 });
   const blankItin = (name) => ({ name: name || "Untitled draft", days: Array.from({ length: HM.DEFAULT_DAYS }, blankDay), start: HM.DEFAULT_START, hub: true, extras: 0, allow: { b: 25, l: 45, d: 90 }, gateway: "phl", mt: 0, dt: 0 });
-  const defaults = () => ({ v: 4, ratings: {}, rT: {}, itins: { [MAIN_ID]: blankItin("Our itinerary") }, itinsT: { [MAIN_ID]: 0 } });
+  const defaults = () => ({ v: 5, ratings: {}, rT: {}, people: {}, pT: {}, itins: { [MAIN_ID]: blankItin("Our itinerary") }, itinsT: { [MAIN_ID]: 0 } });
   const S = (HM.store = { state: defaults(), snap: null, active: MAIN_ID });
   const dayKey = (d) => JSON.stringify([d.island, d.lodging, d.items, d.pref, d.meals]);
   const metaKey = (it) => JSON.stringify([it.name, it.start, it.hub, it.extras, it.allow, it.gateway]);
   const makeSnap = () => {
     const st = S.state, itins = {};
     Object.keys(st.itins).forEach((id) => { const it = st.itins[id]; itins[id] = { days: it.days.map(dayKey), len: it.days.length, meta: metaKey(it) }; });
-    return { ratings: Object.assign({}, st.ratings), ids: Object.keys(st.itins).sort(), itins };
+    return { ratings: Object.assign({}, st.ratings), people: Object.assign({}, ...Object.keys(st.people || {}).map((id) => ({ [id]: JSON.stringify(st.people[id]) }))), ids: Object.keys(st.itins).sort(), itins };
   };
   S.rebuildSnap = () => (S.snap = makeSnap());
   // make sure S.active points at a draft that actually exists (falls back to "main", or recreates a blank one if every draft is gone)
@@ -248,6 +248,7 @@
   S.stamp = function () {
     const st = S.state, snap = S.snap || makeSnap(), now = Date.now();
     new Set([...Object.keys(st.ratings), ...Object.keys(snap.ratings)]).forEach((k) => { if ((st.ratings[k] || "") !== (snap.ratings[k] || "")) st.rT[k] = now; });
+    new Set([...Object.keys(st.people), ...Object.keys(snap.people)]).forEach((id) => { if ((st.people[id] ? JSON.stringify(st.people[id]) : "") !== (snap.people[id] || "")) st.pT[id] = now; });
     const curIds = Object.keys(st.itins);
     new Set([...curIds, ...snap.ids]).forEach((id) => { if (curIds.includes(id) !== snap.ids.includes(id)) st.itinsT[id] = now; });   // a draft appeared or disappeared
     curIds.forEach((id) => {
@@ -264,12 +265,71 @@
     S.state = window.TTMerge ? window.TTMerge.normalize(state) : state;
     S.ensureActive(); S.rebuildSnap(); S.persistLocal();
   };
-  S.getRating = (key) => S.state.ratings[key] || "";
+  // ratings are per person: stored as "<key>|<personId>"; getRating/rate read and write this device's person
+  S.ratingOf = (key, pid) => (pid ? S.state.ratings[key + "|" + pid] || "" : "");
+  S.getRating = (key) => S.ratingOf(key, HM.meId());
   S.rate = function (key, val) {  // toggles: same value again clears it
-    if (S.state.ratings[key] === val) delete S.state.ratings[key]; else S.state.ratings[key] = val;
-    S.save(); return S.state.ratings[key] || "";
+    const me = HM.meId(); if (!me) return "";
+    const k = key + "|" + me;
+    if (S.state.ratings[k] === val) delete S.state.ratings[k]; else S.state.ratings[k] = val;
+    S.save(); return S.state.ratings[k] || "";
+  };
+  // { key: rating } for one person (this device's by default)
+  S.ratingsOf = function (pid) {
+    const out = {}, suffix = "|" + (pid === undefined ? HM.meId() : pid);
+    Object.keys(S.state.ratings).forEach((k) => { if (k.endsWith(suffix)) out[k.slice(0, -suffix.length)] = S.state.ratings[k]; });
+    return out;
   };
   S.uid = () => "i" + Math.random().toString(36).slice(2, 9);
+
+  /* ---------- people ----------
+     Each device remembers who's using it (localStorage, not synced); the list of people is shared.
+     Every person gets a colour no-one else has: whoever joined first keeps theirs, a later clash
+     (two devices adding people at the same moment) shows the next free colour instead. */
+  const ME_KEY = "tiare-tide.me";
+  HM.COLORS = ["#ee6a50", "#0c6e73", "#7a4fa0", "#c48a12", "#2e6d93", "#b0537a", "#2f6b4f", "#7d5a35"];
+  const extraColor = (i) => `hsl(${Math.round((i * 137.508 + 20) % 360)} 48% 42%)`;
+  HM.people = function () {
+    const list = Object.keys(S.state.people).map((id) => Object.assign({ id }, S.state.people[id]));
+    const used = new Set();
+    list.sort((a, b) => (a.joined || 0) - (b.joined || 0) || (a.id < b.id ? -1 : 1)).forEach((p) => {
+      let c = p.color && !used.has(p.color) ? p.color : HM.COLORS.find((x) => !used.has(x));
+      for (let i = 0; !c || used.has(c); i++) c = extraColor(i);
+      used.add((p.color = c));
+    });
+    return list;   // in joining order, so columns stay put
+  };
+  HM.person = (id) => (id && S.state.people[id] ? HM.people().find((p) => p.id === id) : null);
+  HM.meId = () => { try { return localStorage.getItem(ME_KEY) || ""; } catch (e) { return ""; } };
+  HM.me = () => HM.person(HM.meId());
+  HM.setMe = (id) => { try { if (id) localStorage.setItem(ME_KEY, id); else localStorage.removeItem(ME_KEY); } catch (e) {} };
+  HM.addPerson = function (name) {
+    const id = "p" + Math.random().toString(36).slice(2, 9), used = HM.people().map((p) => p.color);
+    let color = HM.COLORS.find((c) => !used.includes(c));
+    for (let i = 0; !color || used.includes(color); i++) color = extraColor(i);
+    S.state.people[id] = { name: name.trim().slice(0, 40), color, joined: Date.now() };
+    S.save();
+    return id;
+  };
+  // remove someone for everyone, ratings included
+  HM.removePerson = function (id) {
+    Object.keys(S.state.ratings).forEach((k) => { if (k.endsWith("|" + id)) delete S.state.ratings[k]; });
+    delete S.state.people[id];
+    if (HM.meId() === id) HM.setMe("");
+    S.save();
+  };
+  HM.initials = (name) => String(name || "?").trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  // ratings saved before the site knew who was who (no "|personId"): hand them to one person
+  HM.legacyRatings = () => Object.keys(S.state.ratings).filter((k) => !k.includes("|"));
+  HM.claimLegacy = function (pid) {
+    const keys = HM.legacyRatings();
+    keys.forEach((k) => { if (!S.state.ratings[k + "|" + pid]) S.state.ratings[k + "|" + pid] = S.state.ratings[k]; delete S.state.ratings[k]; });
+    S.save();
+    return keys.length;
+  };
+  // love 2, like 1, pass −1, summed over everyone
+  HM.SCORE = { love: 2, like: 1, dislike: -1 };
+  HM.groupScore = (key) => HM.people().reduce((s, p) => s + (HM.SCORE[S.ratingOf(key, p.id)] || 0), 0);
 
   /* ---------- itinerary drafts: create, duplicate, rename, delete, switch ---------- */
   const commitDrafts = () => { S.save(); if (HM.ui && HM.ui.refreshNav) HM.ui.refreshNav(); document.dispatchEvent(new CustomEvent("hm:itin")); };

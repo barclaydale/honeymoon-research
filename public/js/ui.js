@@ -111,14 +111,32 @@
 
   /* ---------- rating buttons ---------- */
   const RATES = [["love", "Love it", "heart"], ["like", "Like it", "up"], ["dislike", "Not for us", "down"]];
+  const RATE_WORD = { love: "loves it", like: "likes it", dislike: "would pass" };
+  // everyone else's rating of this item, as small avatars beside your own buttons
+  UI.others = function (key) {
+    const me = HM.meId();
+    return HM.people().filter((p) => p.id !== me && S.ratingOf(key, p.id)).map((p) => {
+      const r = S.ratingOf(key, p.id);
+      return `<span class="av sm ${r}" style="background:${esc(p.color)}" title="${esc(p.name)} ${RATE_WORD[r]}">${esc(HM.initials(p.name))}</span>`;
+    }).join("");
+  };
   UI.rate = function (key, labelled) {
     const cur = S.getRating(key);
     return `<div class="rate${labelled ? " labelled" : ""}" data-key="${esc(key)}" role="group" aria-label="Rate">` +
-      RATES.map((r) => `<button type="button" class="rbtn ${r[0]}" data-rate="${r[0]}" aria-pressed="${cur === r[0]}" title="${r[1]}">${UI.icons[r[2]]}${labelled ? `<span>${r[0] === "dislike" ? "Pass" : r[1].split(" ")[0]}</span>` : ""}</button>`).join("") + `</div>`;
+      RATES.map((r) => `<button type="button" class="rbtn ${r[0]}" data-rate="${r[0]}" aria-pressed="${cur === r[0]}" title="${r[1]}">${UI.icons[r[2]]}${labelled ? `<span>${r[0] === "dislike" ? "Pass" : r[1].split(" ")[0]}</span>` : ""}</button>`).join("") + `<span class="voters">${UI.others(key)}</span></div>`;
+  };
+  // bring every rating widget on the page up to date (after a sync, or switching person)
+  UI.refreshRates = function () {
+    document.querySelectorAll(".rate[data-key]").forEach((w) => {
+      const key = w.dataset.key, cur = S.getRating(key);
+      w.querySelectorAll(".rbtn").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.rate === cur)));
+      const v = w.querySelector(".voters"); if (v) v.innerHTML = UI.others(key);
+    });
   };
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-rate]"); if (!b) return;
     e.preventDefault(); e.stopPropagation();
+    if (!HM.me()) return UI.who();   // ratings are signed with a name, so ask who this is first
     const wrap = b.closest(".rate"), key = wrap.dataset.key, val = S.rate(key, b.dataset.rate);
     document.querySelectorAll('.rate[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]').forEach((w) => w.querySelectorAll(".rbtn").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.rate === val))));
     document.dispatchEvent(new CustomEvent("hm:rating", { detail: { key, val } }));
@@ -127,7 +145,9 @@
 
   /* ---------- header / footer / toast ---------- */
   UI.refreshNav = function () {
-    const picks = Object.values(S.state.ratings).filter((v) => v === "love" || v === "like").length;
+    const picks = Object.values(S.ratingsOf()).filter((v) => v === "love" || v === "like").length;
+    const w = document.getElementById("who-pill");
+    if (w) { const p = HM.me(); w.innerHTML = p ? `<span class="av sm" style="background:${esc(p.color)}">${esc(HM.initials(p.name))}</span>${esc(p.name)}` : "Who are you?"; w.classList.toggle("unset", !p); w.title = p ? "Rating as " + p.name + " · click to switch" : "Pick your name so your ratings are yours"; }
     const p = document.getElementById("nav-picks"), t = document.getElementById("nav-total");
     if (p) { p.textContent = picks; p.hidden = !picks; }
     if (t) { const tot = HM.calcTrip().totals.all; t.textContent = HM.money(tot); t.hidden = !tot; }
@@ -136,14 +156,14 @@
     const el = document.getElementById("site-header"); if (!el) return;
     const link = (href, key, label, extra) => `<a href="${href}" ${active === key ? 'aria-current="page"' : ""}>${label}${extra || ""}</a>`;
     el.innerHTML = `<div class="wrap bar"><a class="brand" href="index.html" aria-label="Tiare and Tide home"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#0c6e73"/><circle cx="26" cy="14" r="5" fill="#f2b84b"/><path d="M4 26q4-4 8 0t8 0 8 0 8 0v10H4z" fill="#f7ecd8"/><path d="M4 22q4-4 8 0t8 0 8 0 8 0" stroke="#7fd6cf" stroke-width="2" fill="none"/></svg><span>Tiare <em>&amp;</em> Tide</span></a>
-      <nav aria-label="Main">${link("index.html", "home", "Islands")}${link("shortlist.html", "shortlist", "Shortlist", ' <span class="pill" id="nav-picks" hidden></span>')}${link("itinerary.html", "itinerary", "Itinerary", ' <span class="pill money" id="nav-total" hidden></span>')}${link("map.html", "map", "Map")}<button type="button" id="sync-pill" class="sync-pill" data-state="local" hidden></button></nav></div>`;
+      <nav aria-label="Main">${link("index.html", "home", "Islands")}${link("shortlist.html", "shortlist", "Shortlist", ' <span class="pill" id="nav-picks" hidden></span>')}${link("itinerary.html", "itinerary", "Itinerary", ' <span class="pill money" id="nav-total" hidden></span>')}${link("together.html", "together", "Together")}${link("map.html", "map", "Map")}<button type="button" id="who-pill" class="who-pill"></button><button type="button" id="sync-pill" class="sync-pill" data-state="local" hidden></button></nav></div>`;
     UI.refreshNav();
     if (HM.sync) HM.sync.render();
   };
   UI.footer = function () {
     const el = document.getElementById("site-footer"); if (!el) return;
     el.innerHTML = `<div class="wrap"><p><strong>Tiare &amp; Tide</strong> · a research notebook for a French Polynesia honeymoon.</p>
-      <p class="fine">All prices are rough 2025–26 planning estimates in US dollars (≈100 XPF = $1), per person unless noted. Resorts renovate and rebrand often, and ferry and flight schedules change: confirm with operators before booking. Your ratings and itinerary are saved only in this browser.</p></div>`;
+      <p class="fine">All prices are rough 2025–26 planning estimates in US dollars (≈100 XPF = $1), per person unless noted. Resorts renovate and rebrand often, and ferry and flight schedules change: confirm with operators before booking. Your ratings and itinerary sync between devices once you enter the trip code.</p></div>`;
   };
   let toastT;
   UI.toast = function (msg, kind, link) {
@@ -332,5 +352,51 @@
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (b) UI.pickDay(b.dataset.add, b.dataset.id); });
   document.addEventListener("hm:itin", () => UI.refreshPlaced());
 
-  document.addEventListener("DOMContentLoaded", () => { UI.footer(); });
+  /* ---------- who's on this device? ---------- */
+  const whoDialog = () => { let d = document.getElementById("who-dlg"); if (!d) { d = document.createElement("dialog"); d.id = "who-dlg"; document.body.appendChild(d); } d.returnValue = ""; d.pick = null; return d; };
+  UI.who = function (then) {
+    const dlg = whoDialog(), people = HM.people(), me = HM.meId(), Y = HM.sync, needCode = Y && Y.status === "needcode";
+    dlg.innerHTML = `<form method="dialog"><h3>Who's on this device?</h3><p class="sub">Each of you rates separately, so you can see where you agree. Pick yourself, or add your name.</p>
+      ${needCode ? `<p class="who-sync">Already rated on another device? <button type="button" class="linkbtn" data-code>Enter the trip code first</button> so your name and ratings show up here.</p>` : ""}
+      ${people.length ? `<div class="people">${people.map((p) => `<button type="button" class="person${p.id === me ? " on" : ""}" data-pid="${esc(p.id)}"><span class="av" style="background:${esc(p.color)}">${esc(HM.initials(p.name))}</span>${esc(p.name)}</button>`).join("")}</div>` : ""}
+      <label class="fld">${people.length ? "Not listed? Add your name" : "Your name"}<input id="who-name" maxlength="40" autocomplete="given-name" placeholder="e.g. Grace"></label>
+      <div class="dlg-foot"><button class="btn ghost" value="cancel">Close</button><button class="btn primary" value="add">Add me</button></div></form>`;
+    dlg.onclick = (e) => {
+      if (e.target.closest("[data-code]")) { dlg.close("code"); return Y.dialog(() => UI.who(then)); }
+      const b = e.target.closest("[data-pid]"); if (!b) return;
+      dlg.pick = b.dataset.pid; dlg.close("picked");
+    };
+    dlg.onclose = () => {
+      let pick = dlg.pick;
+      if (dlg.returnValue === "add") {
+        const v = document.getElementById("who-name").value.trim(); if (!v) return;
+        const same = HM.people().find((p) => p.name.trim().toLowerCase() === v.toLowerCase());
+        pick = same ? same.id : HM.addPerson(v);
+      } else if (dlg.returnValue !== "picked") return;
+      HM.setMe(pick);
+      const n = HM.legacyRatings().length, name = HM.me().name;
+      if (n && confirm(`${n} rating${n === 1 ? " was" : "s were"} made before the site asked for names. Are they yours, ${name}?\n\nOK: they become ${name}'s.  Cancel: leave them for the other person to claim.`)) {
+        HM.claimLegacy(pick); UI.toast(`Hi ${name} 👋 ${n} earlier rating${n === 1 ? " is" : "s are"} now yours`);
+      } else UI.toast("Hi " + name + " 👋");
+      UI.refreshNav(); UI.refreshRates();
+      document.dispatchEvent(new CustomEvent("hm:sync"));   // pages re-render with this person's ratings
+      if (then) then();
+    };
+    dlg.showModal();
+    if (!people.length) document.getElementById("who-name").focus();
+  };
+  document.addEventListener("click", (e) => { if (e.target.closest("#who-pill")) UI.who(); });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    UI.footer();
+    // ask for the trip code if this device hasn't got one, then (once the shared list of people has loaded) who's on it
+    const Y = HM.sync, ask = () => { if (!HM.me()) UI.who(); };
+    if (Y && Y.status === "needcode") Y.dialog(ask);
+    else if (!HM.me()) Promise.race([Y ? Y.ready : Promise.resolve(), new Promise((r) => setTimeout(r, 5000))]).then(ask);
+  });
+  document.addEventListener("hm:sync", () => {
+    UI.refreshRates();
+    // this device's person was removed on another device: ask again
+    if (HM.meId() && !HM.me() && !document.querySelector("dialog[open]")) { HM.setMe(""); UI.refreshNav(); UI.who(); }
+  });
 })();

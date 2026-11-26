@@ -5,14 +5,17 @@
    locally, so a slow network never clobbers work done in the meantime). The two files must
    stay logically identical — if you change the merge rules here, change them there too.
 
-   State shape (v4):
-     ratings: { "a:moorea/…": "love"|"like"|"dislike" }   rT: { key: timestamp of last change (kept for cleared ratings too) }
+   State shape (v5):
+     ratings: { "a:moorea/…|<personId>": "love"|"like"|"dislike" }   rT: { key: timestamp of last change (kept for cleared ratings too) }
+              — one rating per person per item; a key without "|<personId>" is a rating from before people existed (v ≤ 4)
+     people: { "<personId>": { name, color, joined } }   pT: { "<personId>": timestamp a person last changed, joined or was removed }
      itins: { "<draftId>": { name, days:[{island,lodging,items,pref,meals,t}], start, hub, extras, allow:{b,l,d}, gateway,
                mt: settings timestamp, dt: day-count timestamp } }   — one entry per named itinerary draft
      itinsT: { "<draftId>": timestamp a draft last appeared or disappeared }   — like rT, but for drafts as a whole
 
    Rules (last-writer-wins, but per item so two people editing different things never clobber each other):
      * each rating key: newer rT wins (a cleared rating is a "tombstone" with a newer timestamp)
+     * each person: newer pT wins (a removed person is a tombstone the same way)
      * each draft's existence: newer itinsT wins (a deleted draft is a tombstone the same way a cleared rating is)
      * within a draft that exists on both sides: merged exactly as before —
          - each day: newer day.t wins
@@ -41,10 +44,18 @@ export interface Itin {
   dt: number;
 }
 
+export interface Person {
+  name: string;
+  color: string;
+  joined: number;
+}
+
 export interface TripStateData {
-  v: 4;
+  v: 5;
   ratings: Record<string, string>;
   rT: Record<string, number>;
+  people: Record<string, Person>;
+  pT: Record<string, number>;
   itins: Record<string, Itin>;
   itinsT: Record<string, number>;
 }
@@ -95,10 +106,19 @@ export function normalize(s: unknown): TripStateData {
     itins[id] = normOneItin(src[id]);
     if (!(id in itinsT)) itinsT[id] = 1;
   });
+  const people: Record<string, Person> = {};
+  const ps = obj(src0.people);
+  Object.keys(ps).forEach((id) => {
+    const p = ps[id] as Record<string, unknown> | null;
+    if (p && typeof p === "object" && typeof p.name === "string")
+      people[id] = { name: p.name, color: typeof p.color === "string" ? p.color : "", joined: Number(p.joined) || 0 };
+  });
   return {
-    v: 4,
+    v: 5,
     ratings: obj(src0.ratings) as Record<string, string>,
     rT: obj(src0.rT) as Record<string, number>,
+    people,
+    pT: obj(src0.pT) as Record<string, number>,
     itins,
     itinsT,
   };
@@ -134,7 +154,7 @@ function mergeOneItin(a: Itin, b: Itin): Itin {
 
 export function merge(x: unknown, y: unknown): TripStateData {
   const a = normalize(x), b = normalize(y);
-  const out: TripStateData = { v: 4, ratings: {}, rT: {}, itins: {}, itinsT: {} };
+  const out: TripStateData = { v: 5, ratings: {}, rT: {}, people: {}, pT: {}, itins: {}, itinsT: {} };
 
   // ratings
   const keys = new Set([...Object.keys(a.rT), ...Object.keys(b.rT), ...Object.keys(a.ratings), ...Object.keys(b.ratings)]);
@@ -144,6 +164,15 @@ export function merge(x: unknown, y: unknown): TripStateData {
     const v = pick(ta, va, tb, vb);
     if (v) out.ratings[k] = v;
     out.rT[k] = Math.max(ta, tb);
+  });
+
+  // people — same rule as ratings, a whole person at a time
+  const pids = new Set([...Object.keys(a.pT), ...Object.keys(b.pT), ...Object.keys(a.people), ...Object.keys(b.people)]);
+  pids.forEach((id) => {
+    const ta = a.pT[id] || 0, tb = b.pT[id] || 0;
+    const p = pick<Person | null>(ta, a.people[id] || null, tb, b.people[id] || null);
+    if (p) out.people[id] = p;
+    out.pT[id] = Math.max(ta, tb);
   });
 
   // itinerary drafts — presence (created / deleted) is tracked in itinsT, exactly like rT tracks a rating's presence;

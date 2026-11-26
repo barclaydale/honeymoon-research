@@ -387,3 +387,46 @@ dialog h3 { font-size: 24px; font-weight: 500; } dialog .sub { color: var(--ink-
 .act.unavail:hover { opacity: 1; }
 .warn-note.bad { background: var(--coral-l); color: var(--coral-d); font-weight: 600; }
 .season.unavail-badge { background: var(--coral-l); color: var(--coral-d); }
+
+/* ---------- people: who's rating, and everyone else's votes ---------- */
+.who-pill { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; color: var(--ink); font: 600 12px var(--body); padding: 3px 12px 3px 3px; border-radius: 999px; margin-left: 6px; white-space: nowrap; }
+.who-pill.unset { padding: 6px 12px; border-color: var(--coral); color: var(--coral-d); }
+.who-pill:hover { border-color: var(--lagoon); }
+.av { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 11px var(--body); flex: none; letter-spacing: 0.02em; }
+.av.sm { width: 22px; height: 22px; font-size: 10px; }
+.rate { align-items: center; }
+.voters { display: inline-flex; gap: 3px; }
+.voters:empty { display: none; }
+.voters .av { box-shadow: 0 0 0 2px #fff; position: relative; }
+.voters .av.dislike { opacity: 0.4; }
+.voters .av.love::after { content: "♥"; position: absolute; right: -4px; bottom: -5px; font-size: 10px; color: var(--coral); text-shadow: 0 0 2px #fff; }
+.voters .av.like::after { content: "👍"; position: absolute; right: -5px; bottom: -6px; font-size: 9px; }
+.people { display: flex; flex-wrap: wrap; gap: 8px; }
+.person { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 14px 4px 4px; font-weight: 600; }
+.person:hover, .person.on { border-color: var(--lagoon); background: var(--lagoon-ll); }
+.who-sync { background: var(--lagoon-ll); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+
+/* ---------- Together page ---------- */
+.tg-people { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
+.tg-hint { flex-basis: 100%; }
+.pcard { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 8px 10px 12px; }
+.pcard small { display: block; color: var(--ink-2); font-size: 12.5px; }
+.pcard-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 4px 8px; border-radius: 8px; }
+.pcard-x:hover { background: var(--coral-l); color: var(--coral-d); }
+.tg-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.tg-select { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font: 600 13px var(--body); color: var(--ink); background: #fff; }
+.tg-board { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
+.tg-board .empty { border: 0; }
+.tg-board table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tg-board th { text-align: left; font: 600 11.5px var(--body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.tg-board td { padding: 9px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+.tg-board tr:last-child td { border-bottom: 0; }
+.tg-board .p { text-align: center; }
+.tg-board .name a { color: var(--ink); }
+.tg-board .name small { display: block; color: var(--ink-2); font-size: 12px; }
+.tg-board .voters { display: none; }
+.vdot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--muted); }
+.vdot.love { background: var(--coral); color: #fff; } .vdot.love .ic { fill: currentColor; }
+.vdot.like { background: var(--lagoon); color: #fff; }
+.vdot.dislike { background: #5b6b74; color: #fff; }
+.score { font-weight: 700; color: var(--lagoon-d); } .score.neg { color: var(--coral-d); }

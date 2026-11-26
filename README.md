@@ -13,6 +13,7 @@ two of you: a shared trip-code passphrase gates the API instead of accounts.
 | `island.html?i=moorea` | Overview, then **Activities / Places to stay / Restaurants**, with filters, love / like / pass and "add to itinerary" |
 | `shortlist.html` | Everything you've loved or liked, grouped by island |
 | `itinerary.html` | Drag-and-drop day planner: travel blocks, meals, time meters, running cost. Supports multiple named **drafts** (e.g. "Grace's honeymoon" vs "Daniel's honeymoon") that you can switch between, duplicate and compare, then combine into a joint plan |
+| `together.html` | Both of you side by side: everything either of you rated, one column per person, ranked by combined score (love +2, like +1, pass −1). Filter to "We both like", "We disagree" or "My turn" (things your partner rated that you haven't), by type and island. Remove a person here |
 | `map.html` | A real interactive map (Leaflet, free satellite/street tiles) of every activity, stay and restaurant. **Explore everything** shows it all, filterable and clusterable; **Itinerary story** animates the active draft day by day — hopping between stops, going dark at night, then island-hopping (flight/ferry/boat) to the next island. The international flight home isn't shown; it's just French Polynesia |
 
 ## How it's put together
@@ -38,6 +39,12 @@ two of you: a shared trip-code passphrase gates the API instead of accounts.
   in `localStorage`, not synced — so you and your partner can each have a different draft open on your
   own screens at the same time. See the header comment in `src/lib/merge.ts` / `public/js/merge.js`
   for the exact shape and rules.
+- **People**: ratings are per person. Each device asks "who's on this device?" on first load (after the
+  trip code), remembers the answer in `localStorage`, and saves ratings as `"<key>|<personId>"`. The
+  people list itself (`people` / `pT` in the state) is shared and merged the same tombstone way as ratings.
+  Every card shows the other person's vote as a small avatar next to your own buttons, the Shortlist and
+  itinerary pool use only your own ratings, and the header pill switches person. Ratings saved before
+  people existed have no `|personId`; whoever picks their name first is asked whether they're theirs.
 - **Map** (`public/js/map.js`, `public/js/geo.js`): Leaflet loaded from a CDN (no API key, no build
   step — same "plain script tag" philosophy as the rest of the frontend), on free Esri World Imagery
   (satellite) and OpenStreetMap tile layers. Nothing in the data carries real coordinates, so

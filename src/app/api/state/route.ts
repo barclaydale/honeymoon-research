@@ -67,6 +67,7 @@ export async function PUT(req: NextRequest) {
   const drafts = Object.values(incoming.itins);
   if (drafts.length > 25) return json(400, { error: "too_many_drafts" });
   if (drafts.some((it) => it.days.length > 60)) return json(400, { error: "too_many_days" });
+  if (Object.keys(incoming.people).length > 20) return json(400, { error: "too_many_people" });
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     if (attempt) await sleep(15 + Math.random() * 60 * attempt); // jittered backoff when someone else wrote first

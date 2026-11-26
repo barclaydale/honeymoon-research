@@ -1,9 +1,9 @@
-/* Shortlist: everything rated love / like (and pass), grouped by island. */
+/* Shortlist: everything you (this device's person) rated love / like (and pass), grouped by island. */
 (function () {
   const HM = window.HM, UI = HM.ui, S = HM.store, esc = HM.esc;
   UI.header("shortlist");
   const app = document.getElementById("app");
-  const R = () => S.state.ratings;
+  const R = () => S.ratingsOf();
   const byIsland = (items) => HM.order.map((id) => [HM.islands[id], items.filter((x) => x.island === id)]).filter((p) => p[1].length);
 
   const islandTile = (isl) => `<article class="sl-isl"><div class="art">${UI.art(isl, { noPalms: true })}</div><div class="t"><h4><a href="island.html?i=${isl.id}">${esc(isl.name)}</a></h4><p>${esc(isl.tagline)}</p>${UI.rate("i:" + isl.id, false)}</div></article>`;
