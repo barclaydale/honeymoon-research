@@ -14,6 +14,7 @@ two of you: a shared trip-code passphrase gates the API instead of accounts.
 | `shortlist.html` | Everything you've loved or liked, grouped by island |
 | `itinerary.html` | Drag-and-drop day planner: travel blocks, meals, time meters, running cost. Supports multiple named **drafts** (e.g. "Grace's honeymoon" vs "Daniel's honeymoon") that you can switch between, duplicate and compare, then combine into a joint plan |
 | `together.html` | Both of you side by side: everything either of you rated, one column per person, ranked by combined score (love +2, like +1, pass −1). Filter to "We both like", "We disagree" or "My turn" (things your partner rated that you haven't), by type and island. Remove a person here |
+| `showdown.html` | Head-to-heads between two things *you* rated the same (both loved, or both liked), by type: pick one and they're ranked inside that level (Elo, `HM.duelStats` in `js/core.js`). Picks sync (`duels` / `dT` in the state); the Shortlist lists winners first, and after each pick it reveals whether your partner picked the same way for that pair |
 | `map.html` | A real interactive map (Leaflet, free satellite/street tiles) of every activity, stay and restaurant. **Explore everything** shows it all, filterable and clusterable; **Itinerary story** animates the active draft day by day — hopping between stops, going dark at night, then island-hopping (flight/ferry/boat) to the next island. The international flight home isn't shown; it's just French Polynesia |
 
 ## How it's put together

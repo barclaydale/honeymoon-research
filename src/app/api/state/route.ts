@@ -16,7 +16,7 @@ import { canon, merge, normalize } from "@/lib/merge";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 400 * 1024;
+const MAX_BYTES = 1024 * 1024;
 const ROW_ID = 1;
 const MAX_ATTEMPTS = 8;
 

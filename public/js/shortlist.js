@@ -4,14 +4,16 @@
   UI.header("shortlist");
   const app = document.getElementById("app");
   const R = () => S.ratingsOf();
+  // Showdown winners first (see showdown.js); untouched items keep their usual order
+  const ranked = (prefix, list) => { const by = new Map(list.map((x) => [prefix + x.id, x])); return HM.duelOrder([...by.keys()]).map((k) => by.get(k)); };
   const byIsland = (items) => HM.order.map((id) => [HM.islands[id], items.filter((x) => x.island === id)]).filter((p) => p[1].length);
 
   const islandTile = (isl) => `<article class="sl-isl"><div class="art">${UI.art(isl, { noPalms: true })}</div><div class="t"><h4><a href="island.html?i=${isl.id}">${esc(isl.name)}</a></h4><p>${esc(isl.tagline)}</p>${UI.rate("i:" + isl.id, false)}</div></article>`;
 
   function section(level, icon, title) {
     const isl = HM.order.map((id) => HM.islands[id]).filter((i) => R()["i:" + i.id] === level);
-    const acts = Object.values(HM.acts).filter((a) => R()["a:" + a.id] === level);
-    const stays = Object.values(HM.stays).filter((s) => R()["s:" + s.id] === level);
+    const acts = ranked("a:", Object.values(HM.acts).filter((a) => R()["a:" + a.id] === level));
+    const stays = ranked("s:", Object.values(HM.stays).filter((s) => R()["s:" + s.id] === level));
     if (!isl.length && !acts.length && !stays.length) return "";
     let h = `<section class="sl-group"><h2>${icon} ${title}</h2>`;
     if (isl.length) h += `<h4 style="margin-top:18px;font-size:18px;font-weight:500">Islands</h4><div class="sl-islands">${isl.map(islandTile).join("")}</div>`;

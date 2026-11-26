@@ -7,6 +7,8 @@
      ratings: { "a:moorea/…|<personId>": "love"|"like"|"dislike" }   rT: { key: timestamp of last change (kept for cleared ratings too) }
               — one rating per person per item; a key without "|<personId>" is a rating from before people existed (v ≤ 4)
      people: { "<personId>": { name, color, joined } }   pT: { "<personId>": timestamp a person last changed, joined or was removed }
+     duels: { "<personId>|<keyA>~<keyB>": winning key }   dT: { duel key: timestamp }   — Showdown head-to-heads between two
+              things one person rated the same (keyA < keyB); a cleared duel is a tombstone like a cleared rating
      itins: { "<draftId>": { name, days:[{island,lodging,items,pref,meals,t}], start, hub, extras, allow:{b,l,d}, gateway,
                mt: settings timestamp, dt: day-count timestamp } }   — one entry per named itinerary draft
      itinsT: { "<draftId>": timestamp a draft last appeared or disappeared }   — like rT, but for drafts as a whole
@@ -14,6 +16,7 @@
    Rules (last-writer-wins, but per item so two people editing different things never clobber each other):
      * each rating key: newer rT wins (a cleared rating is a "tombstone" with a newer timestamp)
      * each person: newer pT wins (a removed person is a tombstone the same way)
+     * each duel: newer dT wins, same as ratings
      * each draft's existence: newer itinsT wins (a deleted draft is a tombstone the same way a cleared rating is)
      * within a draft that exists on both sides: merged exactly as before —
          - each day: newer day.t wins
@@ -55,7 +58,7 @@
     Object.keys(src).forEach((id) => { itins[id] = normOneItin(src[id]); if (!(id in itinsT)) itinsT[id] = 1; });
     const people = {}, ps = obj(s.people);
     Object.keys(ps).forEach((id) => { const p = ps[id]; if (p && typeof p === "object" && typeof p.name === "string") people[id] = { name: p.name, color: typeof p.color === "string" ? p.color : "", joined: Number(p.joined) || 0 }; });
-    return { v: 5, ratings: obj(s.ratings), rT: obj(s.rT), people, pT: obj(s.pT), itins, itinsT };
+    return { v: 5, ratings: obj(s.ratings), rT: obj(s.rT), people, pT: obj(s.pT), duels: obj(s.duels), dT: obj(s.dT), itins, itinsT };
   }
   // pick the newer of two values; on a tie prefer more content, then a stable compare
   function pick(ta, a, tb, b) {
@@ -84,7 +87,7 @@
   }
 
   function merge(x, y) {
-    const a = normalize(x), b = normalize(y), out = { v: 5, ratings: {}, rT: {}, people: {}, pT: {}, itins: {}, itinsT: {} };
+    const a = normalize(x), b = normalize(y), out = { v: 5, ratings: {}, rT: {}, people: {}, pT: {}, duels: {}, dT: {}, itins: {}, itinsT: {} };
     // ratings
     const keys = new Set([...Object.keys(a.rT), ...Object.keys(b.rT), ...Object.keys(a.ratings), ...Object.keys(b.ratings)]);
     keys.forEach((k) => {
@@ -93,6 +96,13 @@
       const v = pick(ta, va, tb, vb);
       if (v) out.ratings[k] = v;
       out.rT[k] = Math.max(ta, tb);
+    });
+    // duels — same rule as ratings
+    new Set([...Object.keys(a.dT), ...Object.keys(b.dT), ...Object.keys(a.duels), ...Object.keys(b.duels)]).forEach((k) => {
+      const ta = a.dT[k] || 0, tb = b.dT[k] || 0;
+      const v = pick(ta, a.duels[k] || "", tb, b.duels[k] || "");
+      if (v) out.duels[k] = v;
+      out.dT[k] = Math.max(ta, tb);
     });
     // people — same rule as ratings, a whole person at a time
     new Set([...Object.keys(a.pT), ...Object.keys(b.pT), ...Object.keys(a.people), ...Object.keys(b.people)]).forEach((id) => {

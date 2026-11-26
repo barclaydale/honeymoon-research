@@ -202,14 +202,14 @@
   const MAIN_ID = "main";
   const blankDay = () => ({ island: null, lodging: null, items: [], pref: "fast", meals: {}, t: 0 });
   const blankItin = (name) => ({ name: name || "Untitled draft", days: Array.from({ length: HM.DEFAULT_DAYS }, blankDay), start: HM.DEFAULT_START, hub: true, extras: 0, allow: { b: 25, l: 45, d: 90 }, gateway: "phl", mt: 0, dt: 0 });
-  const defaults = () => ({ v: 5, ratings: {}, rT: {}, people: {}, pT: {}, itins: { [MAIN_ID]: blankItin("Our itinerary") }, itinsT: { [MAIN_ID]: 0 } });
+  const defaults = () => ({ v: 5, ratings: {}, rT: {}, people: {}, pT: {}, duels: {}, dT: {}, itins: { [MAIN_ID]: blankItin("Our itinerary") }, itinsT: { [MAIN_ID]: 0 } });
   const S = (HM.store = { state: defaults(), snap: null, active: MAIN_ID });
   const dayKey = (d) => JSON.stringify([d.island, d.lodging, d.items, d.pref, d.meals]);
   const metaKey = (it) => JSON.stringify([it.name, it.start, it.hub, it.extras, it.allow, it.gateway]);
   const makeSnap = () => {
     const st = S.state, itins = {};
     Object.keys(st.itins).forEach((id) => { const it = st.itins[id]; itins[id] = { days: it.days.map(dayKey), len: it.days.length, meta: metaKey(it) }; });
-    return { ratings: Object.assign({}, st.ratings), people: Object.assign({}, ...Object.keys(st.people || {}).map((id) => ({ [id]: JSON.stringify(st.people[id]) }))), ids: Object.keys(st.itins).sort(), itins };
+    return { ratings: Object.assign({}, st.ratings), duels: Object.assign({}, st.duels), people: Object.assign({}, ...Object.keys(st.people || {}).map((id) => ({ [id]: JSON.stringify(st.people[id]) }))), ids: Object.keys(st.itins).sort(), itins };
   };
   S.rebuildSnap = () => (S.snap = makeSnap());
   // make sure S.active points at a draft that actually exists (falls back to "main", or recreates a blank one if every draft is gone)
@@ -248,6 +248,7 @@
   S.stamp = function () {
     const st = S.state, snap = S.snap || makeSnap(), now = Date.now();
     new Set([...Object.keys(st.ratings), ...Object.keys(snap.ratings)]).forEach((k) => { if ((st.ratings[k] || "") !== (snap.ratings[k] || "")) st.rT[k] = now; });
+    new Set([...Object.keys(st.duels), ...Object.keys(snap.duels)]).forEach((k) => { if ((st.duels[k] || "") !== (snap.duels[k] || "")) st.dT[k] = now; });
     new Set([...Object.keys(st.people), ...Object.keys(snap.people)]).forEach((id) => { if ((st.people[id] ? JSON.stringify(st.people[id]) : "") !== (snap.people[id] || "")) st.pT[id] = now; });
     const curIds = Object.keys(st.itins);
     new Set([...curIds, ...snap.ids]).forEach((id) => { if (curIds.includes(id) !== snap.ids.includes(id)) st.itinsT[id] = now; });   // a draft appeared or disappeared
@@ -314,6 +315,7 @@
   // remove someone for everyone, ratings included
   HM.removePerson = function (id) {
     Object.keys(S.state.ratings).forEach((k) => { if (k.endsWith("|" + id)) delete S.state.ratings[k]; });
+    Object.keys(S.state.duels).forEach((k) => { if (k.startsWith(id + "|")) delete S.state.duels[k]; });
     delete S.state.people[id];
     if (HM.meId() === id) HM.setMe("");
     S.save();
@@ -327,6 +329,37 @@
     S.save();
     return keys.length;
   };
+  /* ---------- Showdown: head-to-heads between two things one person rated the same ----------
+     Stored as duels["<personId>|<keyA>~<keyB>"] = winning key (keyA < keyB). The ranking inside a
+     rating level is an Elo replay of those picks in the order they were made. */
+  const duelKey = (pid, a, b) => pid + "|" + (a < b ? a + "~" + b : b + "~" + a);
+  HM.duel = (a, b, pid) => S.state.duels[duelKey(pid || HM.meId(), a, b)] || "";
+  HM.setDuel = function (a, b, winner) {
+    const k = duelKey(HM.meId(), a, b);
+    if (winner) S.state.duels[k] = winner; else delete S.state.duels[k];
+    S.save();
+  };
+  // keys: the items to rank (e.g. everything you loved). -> Map key -> { elo, w, l, n }
+  HM.duelStats = function (keys, pid) {
+    pid = pid || HM.meId();
+    const set = new Set(keys), out = new Map(keys.map((k) => [k, { elo: 1000, w: 0, l: 0, n: 0 }]));
+    const pre = pid + "|", st = S.state;
+    Object.keys(st.duels).filter((k) => k.startsWith(pre)).sort((x, y) => (st.dT[x] || 0) - (st.dT[y] || 0)).forEach((k) => {
+      const [a, b] = k.slice(pre.length).split("~"), win = st.duels[k];
+      if (!set.has(a) || !set.has(b) || (win !== a && win !== b)) return;   // one of them was re-rated to another level since
+      const W = out.get(win), L = out.get(win === a ? b : a);
+      const exp = 1 / (1 + Math.pow(10, (L.elo - W.elo) / 400));
+      W.elo += 32 * (1 - exp); L.elo -= 32 * (1 - exp);
+      W.w++; L.l++; W.n++; L.n++;
+    });
+    return out;
+  };
+  // keys sorted best-first by this person's Showdown picks (untouched ones keep their order)
+  HM.duelOrder = function (keys, pid) {
+    const s = HM.duelStats(keys, pid);
+    return keys.map((k, i) => [k, i]).sort((x, y) => s.get(y[0]).elo - s.get(x[0]).elo || x[1] - y[1]).map((x) => x[0]);
+  };
+
   // love 2, like 1, pass −1, summed over everyone
   HM.SCORE = { love: 2, like: 1, dislike: -1 };
   HM.groupScore = (key) => HM.people().reduce((s, p) => s + (HM.SCORE[S.ratingOf(key, p.id)] || 0), 0);

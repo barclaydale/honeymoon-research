@@ -381,7 +381,7 @@ dialog h3 { font-size: 24px; font-weight: 500; } dialog .sub { color: var(--ink-
 @keyframes pulse { 50% { opacity: 0.3; } }
 .fld { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .fld input { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 15px; color: var(--ink); background: #fff; }
-@media (max-width: 620px) { .site-header nav { flex-wrap: wrap; } .sync-pill { margin-left: 0; } }
+@media (max-width: 620px) { .site-header nav { flex-wrap: wrap; min-width: 0; max-width: 100%; } .sync-pill, .who-pill { margin-left: 0; } }
 
 .act.unavail { opacity: 0.78; }
 .act.unavail:hover { opacity: 1; }
