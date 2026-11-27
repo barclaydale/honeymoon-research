@@ -84,7 +84,7 @@
     const box = document.getElementById("islenotes");
     if (!box) return;
     if (!trip.route.length) { box.innerHTML = ""; return; }
-    const cards = trip.route.map((id) => {
+    const cards = [...new Set(trip.route)].map((id) => {
       const isl = HM.islands[id]; if (!isl) return "";
       const m = isl.meta || {}, days = trip.daysOn[id] || 0, rng = nightsRange(m.nights);
       const short = rng && days && days < rng[0];
@@ -92,12 +92,79 @@
       return `<article class="isle-card">
         <div class="ic-head"><a href="island.html?i=${id}">${esc(isl.name)}</a>
           <span class="ic-days${short ? " warn" : ""}">${days} day${days === 1 ? "" : "s"} planned${m.nights ? `<small> · we'd suggest ${esc(m.nights)} nights</small>` : ""}</span></div>
+        ${budgetHtml(id)}
         ${tips.length ? `<ul class="know">${tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
         <a class="ic-more" href="island.html?i=${id}">Full island notes →</a>
       </article>`;
     }).join("");
-    box.innerHTML = `<h3>Planning notes for your islands</h3><div class="isle-cards">${cards}</div>`;
+    box.innerHTML = `<h3>Time budget &amp; planning notes</h3><p class="tb-intro">Free time is what's left after the booked flights and ferries. "Relaxed" plans about ${PACE} hours a day, leaving the rest for the beach. <b>Fill with our picks</b> adds activities either of you loved or liked, best first (ties broken by Showdown), wherever they fit. It never moves anything you've already placed.</p><div class="isle-cards">${cards}</div>`;
   }
+
+  /* ---------- time budget: how much free time each island has, and do our picks fit? ---------- */
+  const PACE = 6;   // hours of activities a "relaxed" honeymoon day holds
+  // the days (and how much of each) a given island gets: whole days on it, plus booked mornings like Rangiroa on Sep 26
+  const islandSlots = (island) => it().days.map((d, idx) => {
+    const b = HM.bookedDay(idx);
+    if (d.island === island) return { idx, part: b && b.also ? "evening" : "", t: HM.timeLeft(idx) };
+    if (b && b.also === island) return { idx, part: "morning", t: HM.timeLeft(idx, island) };
+    return null;
+  }).filter(Boolean);
+  const relaxed = (sl) => Math.min(PACE * 60, sl.t.cap);
+  // activities on this island either of you is keen on (group score > 0), not yet placed and in season, best first
+  const picksFor = (island) => {
+    const acts = Object.values(HM.acts).filter((a) => a.island === island && HM.groupScore("a:" + a.id) > 0 && HM.season(a.mo) !== "out");
+    const order = HM.duelOrder(acts.map((a) => "a:" + a.id));
+    return acts.sort((a, b) => HM.groupScore("a:" + b.id) - HM.groupScore("a:" + a.id) || order.indexOf("a:" + a.id) - order.indexOf("a:" + b.id));
+  };
+  function budget(island) {
+    const slots = islandSlots(island), picks = picksFor(island), open = picks.filter((a) => !HM.placedDays("a", a.id).length);
+    const free = slots.reduce((s, x) => s + x.t.cap, 0), used = slots.reduce((s, x) => s + x.t.used, 0);
+    const room = slots.reduce((s, x) => s + Math.max(0, relaxed(x) - x.t.used), 0), need = open.reduce((s, a) => s + HM.actMins(a), 0);
+    return { slots, picks, open, free, used, room, need, plan: placeAll(slots, open) };
+  }
+  function budgetHtml(id) {
+    const b = budget(id); if (!b.slots.length) return "";
+    const pct = b.free ? Math.min(100, (b.used / b.free) * 100) : 0;
+    const fit = b.plan.placed.length, miss = b.plan.skipped, n = b.open.length, spare = b.room - b.need;
+    const names = `${miss.slice(0, 2).map((a) => esc(a.name)).join(", ")}${miss.length > 2 ? "…" : ""}. Swap something out, or use <a href="showdown.html">Showdown</a> to decide what matters most.`;
+    const verdict = !b.picks.length ? `No loved or liked activities here yet. <a href="island.html?i=${id}">Rate some</a> and they'll show up here.`
+      : !n ? `All ${b.picks.length} of your picks are on the plan.`
+      : !miss.length ? `${n} pick${n > 1 ? "s" : ""} not placed yet (${HM.hours(b.need)}). ${n > 1 ? "They all fit" : "It fits"}${spare >= 60 ? ` at a relaxed pace, with ${HM.hours(spare)} to spare` : ", though it takes some full days"}.`
+      : !fit ? `${n} pick${n > 1 ? "s" : ""} not placed yet (${HM.hours(b.need)}), and no day has room left for ${n > 1 ? "them" : "it"} at a relaxed pace: ${names}`
+      : `${n} picks not placed yet (${HM.hours(b.need)}). The top ${fit} fit at a relaxed pace; ${miss.length} won't: ${names}`;
+    return `<div class="tbud"><div class="tb-row"><span><b>${HM.hours(b.free)}</b> free</span><span>${HM.hours(b.used)} planned</span></div>
+      <div class="meter${b.used > b.free ? " max" : ""}" role="img" aria-label="${HM.hours(b.used)} planned of ${HM.hours(b.free)} free"><i class="ac" style="width:${pct}%"></i></div>
+      <p class="tb-v${miss.length ? " warn" : ""}">${verdict}</p>
+      ${b.plan.placed.length ? `<button class="btn sm primary" type="button" data-fill="${id}">Fill with our picks</button>` : ""}</div>`;
+  }
+  // best pick first, onto the slot with the LEAST relaxed-pace room that still fits it, so big gaps stay free for the long trips.
+  // A full-day excursion longer than a relaxed day can still take a day that's otherwise empty, if it fits the free window.
+  function placeAll(slots, acts) {
+    const room = new Map(slots.map((x) => [x, relaxed(x) - x.t.used])), placed = [], skipped = [];
+    const empty = (x) => !x.t.used && !placed.some((p) => p[2] === x);
+    acts.forEach((a) => {
+      const m = HM.actMins(a);
+      let best = [...room.entries()].filter(([, r]) => r >= m).sort((x, y) => x[1] - y[1] || x[0].idx - y[0].idx)[0];
+      if (!best) best = [...room.entries()].filter(([x]) => empty(x) && x.t.cap >= m).sort((x, y) => x[0].t.cap - y[0].t.cap || x[0].idx - y[0].idx)[0];
+      if (!best) return skipped.push(a);
+      room.set(best[0], Math.max(0, best[1] - m)); placed.push([a, best[0].idx, best[0]]);
+    });
+    return { placed, skipped };
+  }
+  function fillIsland(island) {
+    const r = budget(island).plan;
+    r.placed.forEach(([a, idx]) => it().days[idx].items.push({ uid: S.uid(), t: "a", id: a.id }));
+    return r;
+  }
+  document.getElementById("islenotes").addEventListener("click", (e) => {
+    const f = e.target.closest("[data-fill]"); if (!f) return;
+    const id = f.dataset.fill, b = budget(id);
+    if (!confirm(`Add ${b.plan.placed.length} of your ${iname(id)} picks to days with free time? Nothing you've already planned moves.`)) return;
+    const r = fillIsland(id);
+    if (!r.placed.length) return UI.toast("None of the remaining picks fit in the free time left.", "err");
+    commit();
+    UI.toast(`Added ${r.placed.length} to ${iname(id)}${r.skipped.length ? `. ${r.skipped.length} didn't fit: ${r.skipped.slice(0, 3).map((a) => a.name).join(", ")}${r.skipped.length > 3 ? "…" : ""}` : ""}`);
+  });
   // re-render a region without losing the caret, focus or scroll position (sync / itin events can arrive while typing)
   function keepFocus(box, scrollSel, fn) {
     const ae = document.activeElement, fid = ae && box.contains(ae) && ae.id ? ae.id : null;
@@ -111,7 +178,9 @@
     const i = it(), al = i.allow || {};
     const num = (id, val, step) => `<input id="${id}" class="sm-num" type="number" min="0" step="${step}" value="${Number(val) || 0}">`;
     keepFocus(document.getElementById("settings"), null, () => {
-      document.getElementById("settings").innerHTML = `<div class="set-line"><label>Trip length <button class="btn sm" data-days="-1" type="button" aria-label="Remove a day">−</button><input id="ndays" type="number" min="1" max="30" value="${i.days.length}"><button class="btn sm" data-days="1" type="button" aria-label="Add a day">+</button> days</label>
+      const booked = HM.isBooked(i);
+      document.getElementById("settings").innerHTML = `<div class="booked${booked ? " on" : ""}">${UI.icons.plane}<div><b>Booked: Sep 13–27, 2027</b><small>Papeete (2 nights) → ferry to Moorea (6) → ferry and flight to Rangiroa (5) → Papeete, flying home 10:30 PM Sep 27</small></div>${booked ? `<span class="ok">✓ This draft follows it</span>` : `<button class="btn sm primary" type="button" id="apply-booked">Use these dates &amp; islands</button>`}</div>
+        <div class="set-line"><label>Trip length <button class="btn sm" data-days="-1" type="button" aria-label="Remove a day">−</button><input id="ndays" type="number" min="1" max="30" value="${i.days.length}"><button class="btn sm" data-days="1" type="button" aria-label="Add a day">+</button> days</label>
         <label>${UI.icons.cal} Start date <input id="start" type="date" value="${esc(i.start)}"></label>${i.start ? `<span class="range" title="Used to flag off-season activities">${esc(HM.tripRangeLabel())}</span>` : ""}
         <label title="Adds the trip's first arrival leg and the return leg on the last day"><input id="hub" type="checkbox" ${i.hub ? "checked" : ""}> Fly in and out of Papeete (adds inter-island &amp; international arrival/return travel)</label>
         ${i.hub ? `<label>${UI.icons.plane} Flying from <select id="gateway" aria-label="Departure airport">${Object.keys(HM.GATEWAYS).map((k) => `<option value="${k}" ${i.gateway === k ? "selected" : ""}>${esc(HM.GATEWAYS[k].name)}</option>`).join("")}</select></label>` : ""}</div>
@@ -127,7 +196,14 @@
     if (n < i.days.length && i.days.slice(n).some(hasPlan) && !confirm(`Removing days ${n + 1}–${i.days.length} deletes what you've planned on them. Continue?`)) return renderSettings();
     if (n > i.days.length) A.ensureDays(n); else i.days.length = n; commit();
   };
-  document.getElementById("settings").addEventListener("click", (e) => { const b = e.target.closest("[data-days]"); if (b) setLen(it().days.length + +b.dataset.days); });
+  document.getElementById("settings").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-days]"); if (b) setLen(it().days.length + +b.dataset.days);
+    if (e.target.closest("#apply-booked")) {
+      const i = it(), lost = i.days.filter((d, n) => hasPlan(d) && d.island !== HM.BOOKED.days[n]).length;
+      if (lost && !confirm(`${lost} day${lost > 1 ? "s" : ""} in "${i.name}" ${lost > 1 ? "are" : "is"} planned on a different island than the booking and will be cleared. Days on the right island keep their plans. Continue?`)) return;
+      HM.applyBooked(i); commit(); UI.toast("Draft set to your booked dates and islands");
+    }
+  });
   document.getElementById("settings").addEventListener("change", (e) => {
     const t = e.target, i = it(), amt = () => Math.max(0, Math.round(+t.value || 0));
     if (t.id === "ndays") setLen(+t.value);
@@ -250,8 +326,12 @@
   function dayHtml(d) {
     const raw = it().days[d.idx], date = HM.dayDate(d.idx);
     const tMins = (d.travel ? d.travel.mins : 0) + (d.depart ? d.depart.mins : 0) + (d.gwOut ? d.gwOut.mins : 0) + (d.gwBack ? d.gwBack.mins : 0), aMins = d.mins - tMins;
-    const cls = d.mins > CAP ? "max" : d.mins > 480 ? "busy" : "";
-    const flag = !d.mins ? "" : d.mins > CAP ? `<span class="flag max">Too packed</span>` : d.mins > 480 ? `<span class="flag busy">Full day</span>` : `<span class="flag ok">${tMins >= 180 ? "Travel day" : "Relaxed"}</span>`;
+    // booked days measure activities against the free window the flights leave (travel is already outside it)
+    const bk = HM.bookedDay(d.idx), cap = bk ? (bk.free + (bk.alsoHrs || 0)) * 60 : CAP, load = bk ? aMins : d.mins;
+    const cls = load > cap ? "max" : load > cap * 0.67 ? "busy" : "";
+    const flag = !load ? (bk ? `<span class="flag ok">${HM.hours(cap)} free</span>` : "") : load > cap ? `<span class="flag max">Too packed</span>` : load > cap * 0.67 ? `<span class="flag busy">Full day</span>` : `<span class="flag ok">${bk ? HM.hours(cap - load) + " left" : tMins >= 180 ? "Travel day" : "Relaxed"}</span>`;
+    const meterTr = bk ? 0 : Math.min(100, (tMins / cap) * 100), meterAc = Math.min(100 - meterTr, (load - (bk ? 0 : tMins)) / cap * 100);
+    const bookedLine = bk ? `<div class="bk-note" title="${esc(bk.why)}">${UI.icons.clock}<span><b>${esc(bk.note)}</b><small>${esc(bk.why)}</small></span></div>` : "";
     const blocks = d.items.map((x) => x.t === "a"
       ? `<div class="block" ${dragAttr({ k: "block", day: d.idx, uid: x.uid })} data-uid="${x.uid}"><span class="grip">${UI.icons.grip}</span><div><b>${esc(x.a.name)}</b><small>${HM.durHours(x.a.dur)}${x.a.tr ? " + " + x.a.tr * 2 + " min travel" : ""} · <a href="${esc(x.a.link.url)}" target="_blank" rel="noopener noreferrer">details</a>${HM.season(x.a.mo) === "out" ? UI.seasonBadge(x.a.mo) : ""}</small></div><div><div class="cost">${x.cost ? HM.money(x.cost) : "free"}</div><button class="rm" type="button" data-rm="${x.uid}" data-day="${d.idx}" aria-label="Remove ${esc(x.a.name)}">${UI.icons.x}</button></div></div>`
       : `<div class="block c" ${dragAttr({ k: "block", day: d.idx, uid: x.uid })} data-uid="${x.uid}"><span class="grip">${UI.icons.grip}</span><div><b>${esc(x.name)}</b><small>${x.hrs ? HM.durHours(x.hrs) : "no set time"}</small></div><div><div class="cost">${x.cost ? HM.money(x.cost) : "free"}</div><button class="rm" type="button" data-rm="${x.uid}" data-day="${d.idx}" aria-label="Remove">${UI.icons.x}</button></div></div>`).join("");
@@ -264,8 +344,8 @@
     return `<article class="day" data-day="${d.idx}"><div class="day-head">
       <div class="day-title"><h4>Day ${d.idx + 1}${date ? `<em>${date}</em>` : ""}</h4><div class="day-tools"><button class="btn sm ghost" type="button" data-clear="${d.idx}">Clear</button></div></div>
       <select data-island="${d.idx}" aria-label="Island for day ${d.idx + 1}"><option value="">Choose an island…</option>${isl}</select>
-      <div class="meter ${cls}" role="img" aria-label="${HM.hours(d.mins)} planned" title="Time planned: activities and travel. Meals are not counted."><i class="tr" style="width:${Math.min(100, (tMins / CAP) * 100)}%"></i><i class="ac" style="width:${Math.min(100 - Math.min(100, (tMins / CAP) * 100), (aMins / CAP) * 100)}%"></i></div>
-      <div class="meter-cap"><span>${d.mins ? HM.hours(d.mins) + " planned" : "Open day"}${tMins ? ` (${HM.hours(tMins)} travel)` : ""}</span>${flag}</div></div>
+      <div class="meter ${cls}" role="img" aria-label="${HM.hours(load)} planned of ${HM.hours(cap)}" title="${bk ? `Activities against the ${HM.hours(cap)} this day has free around its flights and ferries` : "Time planned: activities and travel"}. Meals are not counted."><i class="tr" style="width:${meterTr}%"></i><i class="ac" style="width:${meterAc}%"></i></div>
+      <div class="meter-cap"><span>${bk ? (aMins ? `${HM.hours(aMins)} of ${HM.hours(cap)} free time planned` : `${HM.hours(cap)} free around travel`) : `${d.mins ? HM.hours(d.mins) + " planned" : "Open day"}${tMins ? ` (${HM.hours(tMins)} travel)` : ""}`}</span>${flag}</div>${bookedLine}</div>
       ${travelHtml(d.gwOut, "gwout", d)}${travelHtml(d.travel, "arrive", d)}${stay}${meals}
       <div class="blocks">${blocks || `<div class="hint">${raw.island ? "Drag activities here" : "Drag an activity here to start the day"}</div>`}</div>
       ${travelHtml(d.depart, "depart", d)}${travelHtml(d.gwBack, "gwback", d)}
@@ -359,4 +439,6 @@
   document.addEventListener("hm:rating", () => { if (P.tab !== "extra") renderPool(); });
   document.addEventListener("hm:sync", () => { UI.refreshNav(); renderDrafts(); renderSettings(); renderPool(); render(); });   // remote changes were merged into the store — may include a partner's new/renamed/deleted draft
   renderDrafts(); renderSettings(); renderPool(); render();
+  // a draft with nothing planned yet just takes the booked dates: after the first pull, so a partner's newer plans win
+  Promise.resolve(HM.sync && HM.sync.ready).then(() => { const i = it(); if (!HM.isBooked(i) && !i.days.some(hasPlan)) { HM.applyBooked(i); commit(); } });
 })();

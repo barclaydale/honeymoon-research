@@ -25,6 +25,7 @@
     const dirty = it.days.some((d) => d.items.length || d.lodging);
     if (dirty && !confirm(`This replaces the islands on "${it.name}". Days you've filled in will keep their activities only if they still match the island; the rest are cleared. Continue?`)) return;
     const old = it.days;
+    if (c.booked) { HM.applyBooked(it); S.save(); location.href = "itinerary.html"; return; }
     it.days = c.days.map((isl, i) => { const o = old[i]; const keep = o && o.island === isl; return Object.assign(HM.blankDay(), { island: isl, lodging: keep ? o.lodging : null, items: keep ? o.items : [], meals: keep && o.meals ? o.meals : {} }); });
     S.save(); location.href = "itinerary.html";
   });

@@ -27,8 +27,8 @@
   HM.EAT_TYPES = ["Fine dining", "Restaurant", "Casual", "Roulotte", "Cafe & bakery", "Bar & lounge", "Resort dining"];
   HM.MEALS = [{ k: "b", label: "Breakfast" }, { k: "l", label: "Lunch" }, { k: "d", label: "Dinner" }];
   HM.MEAL_WORD = { b: "breakfast", l: "lunch", d: "dinner" };
-  HM.DEFAULT_START = "2027-09-25";   // end of September 2027
-  HM.DEFAULT_DAYS = 16;
+  HM.DEFAULT_START = "2027-09-13";   // the booked trip (HM.BOOKED below)
+  HM.DEFAULT_DAYS = 15;
   HM.TIERS = { C: "Classic", U: "Uncommon", H: "Hidden gem" };
   HM.COST_LABELS = { 1: "Budget-friendly", 2: "Moderate", 3: "Pricey", 4: "Ultra-luxe" };
   HM.COST_HINT = { 1: "≈ under $300/day for two", 2: "≈ $300–550/day for two", 3: "≈ $550–1,000/day for two", 4: "≈ $1,000+/day for two" };
@@ -181,7 +181,44 @@
 
   /* ---------- combos (starter outlines) ---------- */
   const rep = (isl, n) => Array(n).fill(isl);
+  /* The trip as actually booked: what's fixed (dates, islands, flight and ferry times), so every draft
+     can be laid over it. Times are keyed by date so they stay on the right day even if a draft's start moves. */
+  HM.BOOKED = {
+    start: "2027-09-13",
+    days: [].concat(rep("tahiti", 2), rep("moorea", 6), rep("rangiroa", 5), rep("tahiti", 2)),
+    // free: hours left for activities once that day's flights, ferries and check-ins are done (other days get HM.FULL_DAY)
+    times: {
+      "2027-09-13": { note: "Land in Papeete at 4:00 AM", free: 6, why: "You land at 4:00 AM after the overnight flight. Rooms are rarely ready before 2–3 PM, so ask for early check-in, nap, and keep it light." },
+      "2027-09-15": { note: "Ferry Papeete → Moorea", free: 8, why: "Morning ferry (about 45 min plus check-in and the drive to your hotel), so you have the afternoon on Moorea." },
+      "2027-09-21": { note: "Ferry back to Papeete, then flight to Rangiroa", free: 4, why: "Ferry to Papeete, then the Air Tahiti flight. Expect to reach Rangiroa mid-afternoon, so only the late afternoon is free." },
+      "2027-09-26": { note: "4:30 PM flight Rangiroa → Papeete", free: 3, also: "rangiroa", alsoHrs: 5, why: "Free on Rangiroa until about 2:30 PM (about 5 hours, good for a last snorkel or a morning dive), then the 4:30 PM flight. You land around 5:30 PM, which leaves the evening in Papeete." },
+      "2027-09-27": { note: "10:30 PM flight home from Papeete", free: 9, why: "Last full day. Checkout is usually around noon, so ask for late checkout or a day room, and be at Faa'a airport by about 7:30 PM for the 10:30 PM flight." }
+    }
+  };
+  HM.FULL_DAY = 12;   // hours: the same 720-minute day the itinerary meter uses
+  HM.bookedDay = (idx) => (S.itin().start ? HM.BOOKED.times[HM.dayISO(idx)] || null : null);
+  HM.freeHours = (idx) => { const b = HM.bookedDay(idx); return b ? b.free : HM.FULL_DAY; };
+  /* Free activity time left on a day, split by island when a booked day spans two (the Sep 26 Rangiroa
+     morning before the flight to Papeete). Travel isn't subtracted: the booked windows already leave it out. */
+  HM.timeLeft = function (idx, island) {
+    const d = S.itin().days[idx], b = HM.bookedDay(idx), isl = island || d.island;
+    const actMins = (on) => d.items.reduce((s, x) => {
+      if (x.t === "a") { const a = HM.getAct(x.id); return a && (on === null || a.island === on) ? s + HM.actMins(a) : s; }
+      return on === null || on === d.island ? s + Math.round((x.hrs || 0) * 60) : s;
+    }, 0);
+    if (b && b.also && isl === b.also) { const used = actMins(b.also); return { cap: b.alsoHrs * 60, used, mins: b.alsoHrs * 60 - used }; }
+    const cap = HM.freeHours(idx) * 60, used = b && b.also ? actMins(d.island) : actMins(null);
+    return { cap, used, mins: cap - used };
+  };
+  HM.isBooked = (it) => it.start === HM.BOOKED.start && it.days.length === HM.BOOKED.days.length && it.days.every((d, i) => d.island === HM.BOOKED.days[i]);
+  // lay the booked dates and islands over a draft; a day keeps its plans only if its island didn't change
+  HM.applyBooked = function (it) {
+    const old = it.days;
+    it.start = HM.BOOKED.start; it.hub = true;
+    it.days = HM.BOOKED.days.map((isl, i) => { const o = old[i]; return o && o.island === isl ? o : Object.assign(o || {}, blankDay(), { island: isl }); });
+  };
   HM.COMBOS = [
+    { id: "booked", name: "Our booked trip", blurb: "Sep 13–27, 2027: two nights in Papeete, six on Moorea, five on Rangiroa, then back to Papeete.", days: HM.BOOKED.days, booked: true },
     { id: "classic", name: "The Classic", blurb: "Papeete, six days on Moorea, eight in Bora Bora.", days: [].concat(rep("tahiti", 1), rep("moorea", 6), rep("borabora", 8), rep("tahiti", 1)) },
     { id: "loop", name: "Society Islands Loop", blurb: "Island-hop Moorea → Huahine → Raiatea → Taha'a → Bora Bora.", days: [].concat(rep("tahiti", 1), rep("moorea", 3), rep("huahine", 3), rep("raiatea", 2), rep("tahaa", 2), rep("borabora", 4), rep("tahiti", 1)) },
     { id: "reef", name: "Reef & Resort", blurb: "Dive-heavy atolls, then a Bora Bora finish.", days: [].concat(rep("tahiti", 1), rep("rangiroa", 4), rep("fakarava", 4), rep("tikehau", 2), rep("borabora", 4), rep("tahiti", 1)) },
@@ -201,7 +238,7 @@
   const ACTIVE_KEY = "tiare-tide.honeymoon.active";
   const MAIN_ID = "main";
   const blankDay = () => ({ island: null, lodging: null, items: [], pref: "fast", meals: {}, t: 0 });
-  const blankItin = (name) => ({ name: name || "Untitled draft", days: Array.from({ length: HM.DEFAULT_DAYS }, blankDay), start: HM.DEFAULT_START, hub: true, extras: 0, allow: { b: 25, l: 45, d: 90 }, gateway: "phl", mt: 0, dt: 0 });
+  const blankItin = (name) => ({ name: name || "Untitled draft", days: HM.BOOKED.days.map((island) => Object.assign(blankDay(), { island })), start: HM.DEFAULT_START, hub: true, extras: 0, allow: { b: 25, l: 45, d: 90 }, gateway: "phl", mt: 0, dt: 0 });
   const defaults = () => ({ v: 5, ratings: {}, rT: {}, people: {}, pT: {}, duels: {}, dT: {}, itins: { [MAIN_ID]: blankItin("Our itinerary") }, itinsT: { [MAIN_ID]: 0 } });
   const S = (HM.store = { state: defaults(), snap: null, active: MAIN_ID });
   const dayKey = (d) => JSON.stringify([d.island, d.lodging, d.items, d.pref, d.meals]);
@@ -494,6 +531,10 @@
     });
     out.totals.all = out.totals.act + out.totals.travel + out.totals.stay + out.totals.meals + out.totals.extras + out.totals.intl;
     return out;
+  };
+  HM.dayISO = function (idx) {
+    const d = HM.tripStart(); d.setDate(d.getDate() + idx);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   };
   HM.dayDate = function (idx) {
     const d = HM.tripStart(); if (!S.itin().start) return null;

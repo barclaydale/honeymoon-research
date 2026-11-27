@@ -261,7 +261,8 @@
   const dupNote = (kind, id, dayIdx) => { const o = HM.placedDays(kind, id).filter((n) => n !== dayIdx + 1); return o.length ? ` (heads up: it's also on Day ${o.join(", ")})` : ""; };
   A.addAct = function (dayIdx, id, at) {
     const a = HM.getAct(id), d = S.itin().days[dayIdx]; if (!a || !d) return { ok: false, msg: "Day not found" };
-    if (d.island && d.island !== a.island) return { ok: false, msg: `Day ${dayIdx + 1} is on ${HM.getIsland(d.island).name}. Change the day's island first.` };
+    const b = HM.bookedDay(dayIdx);
+    if (d.island && d.island !== a.island && !(b && b.also === a.island)) return { ok: false, msg: `Day ${dayIdx + 1} is on ${HM.getIsland(d.island).name}. Change the day's island first.` };
     let msg = `Added to Day ${dayIdx + 1}`;
     if (!d.island) { d.island = a.island; msg += ` (now on ${HM.getIsland(a.island).name})`; }
     msg += dupNote("a", id, dayIdx);
@@ -331,8 +332,10 @@
     }
     dlg.onclick = null;
     const rows = trip.days.map((d, i) => {
-      const ok = !d.island || d.island === item.island, date = HM.dayDate(i);
-      const meta = (d.island ? HM.getIsland(d.island).name : "Unassigned") + (d.mins ? " · " + HM.hours(d.mins) + " planned" : "");
+      const b = HM.bookedDay(i), also = kind === "act" && b && b.also === item.island;
+      const ok = !d.island || d.island === item.island || also, date = HM.dayDate(i);
+      const left = kind === "act" && ok && d.island ? HM.timeLeft(i) : null;
+      const meta = (also ? HM.getIsland(item.island).name + " morning" : d.island ? HM.getIsland(d.island).name : "Unassigned") + (left ? " · " + (left.mins > 0 ? HM.hours(left.mins) + " free" : "no free time left") : d.mins ? " · " + HM.hours(d.mins) + " planned" : "");
       return `<label class="dayrow ${ok ? "" : "off"}"><input type="${kind === "act" ? "radio" : "checkbox"}" name="d" value="${i}" ${ok ? "" : "disabled"}><span><b>Day ${i + 1}</b>${date ? ` <em>${date}</em>` : ""}</span><small>${esc(meta)}</small></label>`;
     }).join("");
     dlg.innerHTML = `<form method="dialog"><h3>${kind === "act" ? "Add to which day?" : "Which nights?"}</h3>

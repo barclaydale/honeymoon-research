@@ -108,3 +108,23 @@
   .break { gap: 4px 22px; }
   .break span { background: none; padding: 0; }
 }
+
+/* ---------- booked trip + time budget ---------- */
+.settings .booked { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--r-sm); background: var(--gold-l); border: 1px solid #f0d89a; }
+.settings .booked.on { background: var(--lagoon-ll); border-color: var(--lagoon-l); }
+.settings .booked > svg { width: 20px; height: 20px; color: var(--lagoon-d); flex: none; }
+.settings .booked > div { flex: 1 1 260px; display: grid; gap: 1px; }
+.settings .booked small { color: var(--ink-2); font-size: 12.5px; }
+.settings .booked .ok { font-size: 12.5px; font-weight: 700; color: var(--lagoon-d); }
+.bk-note { display: flex; gap: 7px; align-items: flex-start; font-size: 12.5px; background: var(--gold-l); border-radius: 10px; padding: 7px 9px; color: var(--ink-2); }
+.bk-note svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: #a56d0a; }
+.bk-note b { display: block; color: var(--ink); }
+.bk-note small { display: block; font-size: 11.5px; line-height: 1.4; }
+.tb-intro { font-size: 13px; color: var(--ink-2); margin: -2px 0 10px; max-width: 900px; }
+.tbud { display: grid; gap: 5px; padding: 8px 0 4px; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.tbud .tb-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); }
+.tbud .tb-row b { color: var(--ink); }
+.tbud .tb-v { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.tbud .tb-v.warn { color: var(--coral-d); }
+.tbud .tb-v a { color: var(--lagoon-d); font-weight: 600; }
+.tbud .btn { justify-self: start; }
