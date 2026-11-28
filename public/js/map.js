@@ -266,7 +266,8 @@
   // rated from (its marker gets pulled out and back into the cluster) — defer that rebuild until you close it
   let popupOpen = false, refreshPending = false;
   cluster.on("popupopen", () => { popupOpen = true; });
-  cluster.on("popupclose", () => { popupOpen = false; if (refreshPending) { refreshPending = false; refreshExplore(); } });
+  // refresh after the close finishes, never inside it: clearing the cluster mid-close leaves markers that won't open again
+  cluster.on("popupclose", () => { popupOpen = false; if (refreshPending) { refreshPending = false; setTimeout(() => { if (popupOpen) refreshPending = true; else refreshExplore(); }, 0); } });
   function refreshExploreSoon() { if (popupOpen) refreshPending = true; else refreshExplore(); }
 
   buildMarkers(); renderFilters(); refreshExplore();
